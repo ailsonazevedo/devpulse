@@ -1,16 +1,24 @@
 import { redirect } from "next/navigation";
 import { auth, signIn } from "@/auth";
 import { isDev } from "@/env";
+import { safeCallbackPath } from "@/lib/desktop-auth";
 import { GitHubIcon, GitLabIcon, LogoMark } from "@/components/icons";
 
-export default async function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ callbackUrl?: string }>;
+}) {
+  // Só caminhos internos (ex.: /desktop/authorize?…), nunca URL externa.
+  const next = safeCallbackPath((await searchParams).callbackUrl);
   const session = await auth();
-  if (session?.user?.id) redirect("/feed");
+  if (session?.user?.id) redirect(next);
 
   async function login(formData: FormData) {
     "use server";
     const email = String(formData.get("email") ?? "");
-    await signIn("dev-email", { email, redirectTo: "/feed" });
+    const to = safeCallbackPath(String(formData.get("next") ?? ""));
+    await signIn("dev-email", { email, redirectTo: to });
   }
 
   return (
@@ -35,6 +43,7 @@ export default async function LoginPage() {
 
         {isDev ? (
           <form action={login} className="card flex flex-col gap-3 p-5">
+            <input type="hidden" name="next" value={next} />
             <label htmlFor="email" className="text-sm font-medium">
               Entrar por email
             </label>

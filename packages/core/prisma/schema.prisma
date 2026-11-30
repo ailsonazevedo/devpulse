@@ -24,6 +24,7 @@ model User {
   activities  Activity[]
   dailyContributions DailyContribution[]
   apiTokens   ApiToken[]
+  desktopAuthCodes DesktopAuthCode[]
 }
 
 /// Token pessoal de API (Bearer) para clientes como o MCP do Claude Code.
@@ -37,6 +38,23 @@ model ApiToken {
   prefix     String // início do token, só para exibição
   lastUsedAt DateTime?
   createdAt  DateTime  @default(now())
+
+  @@index([userId])
+}
+
+/// Código de uso único do login do app desktop (OAuth-like + PKCE S256).
+/// Emitido em /desktop/authorize e trocado por um ApiToken em
+/// POST /api/desktop/token. Só o hash do código é salvo.
+model DesktopAuthCode {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash      String    @unique
+  codeChallenge String
+  deviceName    String
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
 
   @@index([userId])
 }

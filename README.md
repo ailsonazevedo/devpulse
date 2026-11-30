@@ -77,6 +77,20 @@ API) e PRs abertos, guardando em `raw._devpulse` (teto de 200 chamadas/sync).
 No GitLab, isso requer acesso ao código do projeto (papel ≥ Reporter).
 Um **Resync** reanalisa o histórico já ingerido.
 
+## App desktop (login)
+
+O DevPulse Desktop (repo `devpulse-desktop`) é cliente desta API. O login usa
+*authorization code* + PKCE (S256), sem expor o token na URL:
+
+1. O app abre `/desktop/authorize?redirect_uri=devpulse://callback&state=…&code_challenge=…&code_challenge_method=S256&device=…`.
+2. Com a sessão do navegador, o usuário autoriza e volta para `devpulse://callback?code=…&state=…`. O código é de uso único e vale 2 min.
+3. O app chama `POST /api/desktop/token` com `{ code, code_verifier }` e recebe um token pessoal `dp_…` (aparece em *Tokens* como "Desktop – <dispositivo>").
+4. `DELETE /api/desktop/token` (com Bearer) revoga o próprio token (logout).
+
+Rotas que aceitam Bearer: `/api/me`, `/api/heatmap`, `GET /api/connections`,
+`/api/activity`, `/api/ai/stats` e `/api/work/*`. A lógica fica em
+`apps/web/src/lib/desktop-auth.ts`.
+
 ## Scripts úteis
 
 | Comando | O quê |
