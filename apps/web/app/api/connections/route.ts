@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
+import { getUserId } from "@/lib/api-auth";
 import { upsertConnection } from "@/lib/connections";
+import { getConnections } from "@/lib/queries";
 
 const bodySchema = z
   .object({
@@ -20,6 +22,15 @@ const bodySchema = z
     message: "Azure DevOps exige a URL da organização (ex.: https://dev.azure.com/sua-org)",
     path: ["baseUrl"],
   });
+
+/** Conexões do usuário, sem segredos. Aceita token pessoal (app desktop). */
+export async function GET() {
+  const userId = await getUserId();
+  if (!userId) {
+    return NextResponse.json({ error: "não autenticado", kind: "unauthenticated" }, { status: 401 });
+  }
+  return NextResponse.json({ connections: await getConnections(userId) });
+}
 
 /** Conecta um provedor via Personal Access Token (inclui self-hosted via baseUrl). */
 export async function POST(req: NextRequest) {

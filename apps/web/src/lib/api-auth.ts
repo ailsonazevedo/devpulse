@@ -17,30 +17,41 @@ export function generateApiToken(): { token: string; tokenHash: string; prefix: 
 }
 
 /**
+ * Token pessoal do header `Authorization: Bearer dp_…`.
+ * - `undefined`: sem header (cabe cair para a sessão);
+ * - `null`: header presente mas inválido/revogado.
+ */
+export async function getBearerToken(): Promise<{ id: string; userId: string } | null | undefined> {
+  const header = (await headers()).get("authorization");
+  if (!header) return undefined;
+  const match = /^Bearer\s+(\S+)$/i.exec(header);
+  const token = match?.[1];
+  if (!token?.startsWith(API_TOKEN_PREFIX)) return null;
+  const row = await prisma.apiToken.findUnique({
+    where: { tokenHash: hashApiToken(token) },
+    select: { id: true, userId: true },
+  });
+  if (!row) return null;
+  // fire-and-forget: não atrasa a requisição
+  prisma.apiToken
+    .update({ where: { id: row.id }, data: { lastUsedAt: new Date() } })
+    .catch(() => {});
+  return row;
+}
+
+/**
  * Usuário da requisição: `Authorization: Bearer dp_…` (token pessoal, usado
- * pelo MCP do Claude Code) ou, sem header, a sessão do navegador.
- * Um Bearer inválido NÃO cai para a sessão — responde como não autenticado.
+ * pelo MCP do Claude Code e pelo app desktop) ou, sem header, a sessão do
+ * navegador. Um Bearer inválido NÃO cai para a sessão — responde como não
+ * autenticado.
  *
- * Use só em rotas liberadas para tokens (tarefas e leitura de atividade);
- * conexões/OAuth continuam exigindo a sessão via `auth()`.
+ * Use só em rotas liberadas para tokens (tarefas, leitura de atividade,
+ * heatmap e listagem de conexões); criar/remover conexões e OAuth continuam
+ * exigindo a sessão via `auth()`.
  */
 export async function getUserId(): Promise<string | null> {
-  const header = (await headers()).get("authorization");
-  if (header) {
-    const match = /^Bearer\s+(\S+)$/i.exec(header);
-    const token = match?.[1];
-    if (!token?.startsWith(API_TOKEN_PREFIX)) return null;
-    const row = await prisma.apiToken.findUnique({
-      where: { tokenHash: hashApiToken(token) },
-      select: { id: true, userId: true },
-    });
-    if (!row) return null;
-    // fire-and-forget: não atrasa a requisição
-    prisma.apiToken
-      .update({ where: { id: row.id }, data: { lastUsedAt: new Date() } })
-      .catch(() => {});
-    return row.userId;
-  }
+  const bearer = await getBearerToken();
+  if (bearer !== undefined) return bearer?.userId ?? null;
   const session = await auth();
   return session?.user?.id ?? null;
 }
