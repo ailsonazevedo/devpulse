@@ -91,6 +91,16 @@ Rotas que aceitam Bearer: `/api/me`, `/api/heatmap`, `GET /api/connections`,
 `/api/activity`, `/api/ai/stats` e `/api/work/*`. A lógica fica em
 `apps/web/src/lib/desktop-auth.ts`.
 
+## Projetos
+
+Agrupam repositórios (GitHub), projetos (GitLab/Azure) e boards de várias
+conexões, por usuário. API (aceita Bearer):
+
+- `GET/POST /api/projects` e `GET/PATCH/DELETE /api/projects/:id`
+- `PUT /api/projects/:id/repos` com `{ repos: [{ connectionId, containerId, containerName }] }`, que substitui o conjunto
+- `PUT /api/projects/:id/boards` com `{ boards: [{ connectionId, boardId, boardName }] }`
+- `GET /api/work/items?projectId=…` devolve só as tarefas dos repos do projeto
+
 ## Scripts úteis
 
 | Comando | O quê |

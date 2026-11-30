@@ -4,10 +4,13 @@ import { prisma } from "@devpulse/core";
 import { getWorkAdapter, withConnection, type WorkItem } from "@devpulse/core/work";
 import { getUserId } from "@/lib/api-auth";
 import { classifyWorkError, type WorkErrorKind } from "@/lib/work";
+import { containersByConnection, itemInProject } from "@/lib/projects";
 
 const Query = z.object({
   provider: z.enum(["GITHUB", "GITLAB", "AZURE"]).optional(),
   connectionId: z.string().optional(),
+  /** só itens dos repositórios/projetos vinculados a este Project */
+  projectId: z.string().optional(),
   state: z.enum(["open", "closed", "all"]).default("open"),
   involvement: z.enum(["assigned", "created"]).default("assigned"),
   q: z.string().max(200).optional(),
@@ -47,8 +50,21 @@ export async function GET(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: "filtro inválido", kind: "input" }, { status: 400 });
   }
-  const { provider, connectionId, state, involvement, q } = parsed.data;
+  const { provider, connectionId, projectId, state, involvement, q } = parsed.data;
   const cursors = decodeCursor(parsed.data.cursor);
+
+  // Escopo do projeto: conexão → containers. Projeto sem repos = lista vazia.
+  let scope: Map<string, Set<string>> | null = null;
+  if (projectId) {
+    const project = await prisma.project.findFirst({
+      where: { id: projectId, userId },
+      select: { repos: { select: { connectionId: true, containerId: true } } },
+    });
+    if (!project) {
+      return NextResponse.json({ error: "projeto não encontrado", kind: "not_found" }, { status: 404 });
+    }
+    scope = containersByConnection(project.repos);
+  }
 
   const connections = await prisma.providerConnection.findMany({
     where: {
@@ -56,6 +72,7 @@ export async function GET(req: NextRequest) {
       status: { not: "REVOKED" },
       ...(provider ? { provider } : {}),
       ...(connectionId ? { id: connectionId } : {}),
+      ...(scope ? { id: { in: [...scope.keys()].filter((id) => !connectionId || id === connectionId) } } : {}),
     },
     select: { id: true, provider: true },
     orderBy: { createdAt: "asc" },
@@ -83,9 +100,11 @@ export async function GET(req: NextRequest) {
   results.forEach((r, i) => {
     const id = targets[i]!.id;
     if (r.status === "fulfilled") {
-      res.items.push(...r.value.items.map((it) => ({ ...it, connectionId: id })));
+      const items = r.value.items.map((it) => ({ ...it, connectionId: id }));
+      res.items.push(...(scope ? items.filter((it) => itemInProject(scope, it)) : items));
       next[id] = r.value.nextCursor;
-      res.totals[id] = r.value.total;
+      // Com projeto, o total do provedor inclui outros repos: não informa.
+      res.totals[id] = scope ? null : r.value.total;
     } else {
       const { kind, message } = classifyWorkError(r.reason);
       res.errors.push({ connectionId: id, kind, message });

@@ -35,8 +35,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
-    jwt({ token, user }) {
-      if (user?.id) token.uid = user.id;
+    async jwt({ token, user }) {
+      if (user?.id) {
+        token.uid = user.id;
+        return token;
+      }
+      // Sessão de um usuário que não existe mais (conta excluída, banco
+      // recriado): invalida em vez de deixar as rotas falharem com FK.
+      if (token.uid) {
+        const exists = await prisma.user.findUnique({
+          where: { id: String(token.uid) },
+          select: { id: true },
+        });
+        if (!exists) return null;
+      }
       return token;
     },
     session({ session, token }) {

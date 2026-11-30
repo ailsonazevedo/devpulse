@@ -28,7 +28,7 @@ const store: CodeStore = {
   },
   async createToken(userId, name) {
     const { token, tokenHash, prefix } = generateApiToken();
-    await prisma.apiToken.create({ data: { userId, name, tokenHash, prefix } });
+    await prisma.apiToken.create({ data: { userId, name, tokenHash, prefix, kind: "desktop" } });
     return token;
   },
 };
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
   if (count > MAX_TOKENS) {
     // Mantém o limite dos tokens pessoais: descarta os desktop mais antigos.
     const extra = await prisma.apiToken.findMany({
-      where: { userId: result.userId, name: { startsWith: "Desktop – " } },
+      where: { userId: result.userId, kind: "desktop" },
       orderBy: [{ lastUsedAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }],
       take: count - MAX_TOKENS,
       select: { id: true },
