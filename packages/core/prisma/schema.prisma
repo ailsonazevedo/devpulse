@@ -10,21 +10,22 @@ datasource db {
 // ─── App auth (tenant = o próprio user) ──────────────────────────────
 
 model User {
-  id          String    @id @default(cuid())
-  email       String    @unique
-  name        String?
-  image       String?
-  createdAt   DateTime  @default(now())
+  id         String   @id @default(cuid())
+  email      String   @unique
+  name       String?
+  image      String?
+  createdAt  DateTime @default(now())
   /// Token público do embed do heatmap (SVG). null = embed desativado.
-  embedToken  String?   @unique
+  embedToken String?  @unique
 
-  accounts    Account[]
-  sessions    Session[]
-  connections ProviderConnection[]
-  activities  Activity[]
+  accounts           Account[]
+  sessions           Session[]
+  connections        ProviderConnection[]
+  activities         Activity[]
   dailyContributions DailyContribution[]
-  apiTokens   ApiToken[]
-  desktopAuthCodes DesktopAuthCode[]
+  apiTokens          ApiToken[]
+  desktopAuthCodes   DesktopAuthCode[]
+  projects           Project[]
 }
 
 /// Token pessoal de API (Bearer) para clientes como o MCP do Claude Code.
@@ -36,6 +37,9 @@ model ApiToken {
   name       String
   tokenHash  String    @unique
   prefix     String // início do token, só para exibição
+  /// "personal" (criado em /connections, ex.: MCP) ou "desktop" (login do
+  /// app). Só tokens desktop podem gerenciar conexões com provedores.
+  kind       String    @default("personal")
   lastUsedAt DateTime?
   createdAt  DateTime  @default(now())
 
@@ -137,7 +141,9 @@ model ProviderConnection {
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
-  activities Activity[]
+  activities    Activity[]
+  projectRepos  ProjectRepo[]
+  projectBoards ProjectBoard[]
 
   @@unique([userId, provider, externalUserId, baseUrl])
   @@index([userId])
@@ -192,4 +198,55 @@ model DailyContribution {
 
   @@id([userId, date, provider])
   @@index([userId, date])
+}
+
+// ─── Organização: projetos do usuário ────────────────────────────────
+
+/// Agrupa repositórios/projetos e boards de várias conexões (ex.: um
+/// produto com 3 repos em provedores diferentes). Por usuário.
+model Project {
+  id        String         @id @default(cuid())
+  userId    String
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  /// cor hex "#rrggbb" para a UI
+  color     String?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  repos     ProjectRepo[]
+  boards    ProjectBoard[]
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+/// Repositório (GitHub), projeto (GitLab/Azure) dentro de um Project.
+/// `containerId` é o `WorkContainer.id` do adapter.
+model ProjectRepo {
+  id            String             @id @default(cuid())
+  projectId     String
+  project       Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  connectionId  String
+  connection    ProviderConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  containerId   String
+  containerName String
+  createdAt     DateTime           @default(now())
+
+  @@unique([projectId, connectionId, containerId])
+  @@index([connectionId])
+}
+
+/// Board (Projects v2, Issue Board, Azure Board) dentro de um Project.
+model ProjectBoard {
+  id           String             @id @default(cuid())
+  projectId    String
+  project      Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  connectionId String
+  connection   ProviderConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  boardId      String
+  boardName    String
+  createdAt    DateTime           @default(now())
+
+  @@unique([projectId, connectionId, boardId])
+  @@index([connectionId])
 }

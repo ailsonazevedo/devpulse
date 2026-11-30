@@ -21,7 +21,7 @@ export function generateApiToken(): { token: string; tokenHash: string; prefix: 
  * - `undefined`: sem header (cabe cair para a sessão);
  * - `null`: header presente mas inválido/revogado.
  */
-export async function getBearerToken(): Promise<{ id: string; userId: string } | null | undefined> {
+export async function getBearerToken(): Promise<{ id: string; userId: string; kind: string } | null | undefined> {
   const header = (await headers()).get("authorization");
   if (!header) return undefined;
   const match = /^Bearer\s+(\S+)$/i.exec(header);
@@ -29,7 +29,7 @@ export async function getBearerToken(): Promise<{ id: string; userId: string } |
   if (!token?.startsWith(API_TOKEN_PREFIX)) return null;
   const row = await prisma.apiToken.findUnique({
     where: { tokenHash: hashApiToken(token) },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, kind: true },
   });
   if (!row) return null;
   // fire-and-forget: não atrasa a requisição
@@ -52,6 +52,18 @@ export async function getBearerToken(): Promise<{ id: string; userId: string } |
 export async function getUserId(): Promise<string | null> {
   const bearer = await getBearerToken();
   if (bearer !== undefined) return bearer?.userId ?? null;
+  const session = await auth();
+  return session?.user?.id ?? null;
+}
+
+/**
+ * Usuário que pode GERENCIAR conexões (criar via PAT/OAuth, desconectar,
+ * ressincronizar): sessão do navegador ou token do app desktop. Tokens
+ * pessoais (MCP) ficam de fora, para um agente não mexer em credenciais.
+ */
+export async function getConnectionsUserId(): Promise<string | null> {
+  const bearer = await getBearerToken();
+  if (bearer !== undefined) return bearer?.kind === "desktop" ? bearer.userId : null;
   const session = await auth();
   return session?.user?.id ?? null;
 }

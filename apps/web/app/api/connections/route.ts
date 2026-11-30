@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { auth } from "@/auth";
-import { getUserId } from "@/lib/api-auth";
+import { getConnectionsUserId, getUserId } from "@/lib/api-auth";
+import { isOAuthConfigured } from "@/lib/oauth";
 import { upsertConnection } from "@/lib/connections";
 import { getConnections } from "@/lib/queries";
 
@@ -29,27 +29,31 @@ export async function GET() {
   if (!userId) {
     return NextResponse.json({ error: "não autenticado", kind: "unauthenticated" }, { status: 401 });
   }
-  return NextResponse.json({ connections: await getConnections(userId) });
+  return NextResponse.json({
+    connections: await getConnections(userId),
+    // quais provedores têm OAuth configurado neste servidor
+    oauth: { GITHUB: isOAuthConfigured("GITHUB"), GITLAB: isOAuthConfigured("GITLAB"), AZURE: isOAuthConfigured("AZURE") },
+  });
 }
 
 /** Conecta um provedor via Personal Access Token (inclui self-hosted via baseUrl). */
 export async function POST(req: NextRequest) {
-  const session = await auth();
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: "não autenticado" }, { status: 401 });
+  const userId = await getConnectionsUserId();
+  if (!userId) {
+    return NextResponse.json({ error: "não autenticado", kind: "unauthenticated" }, { status: 401 });
   }
 
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "payload inválido", details: parsed.error.flatten() },
+      { error: parsed.error.issues[0]?.message ?? "payload inválido", kind: "input", details: parsed.error.flatten() },
       { status: 400 },
     );
   }
 
   try {
     const conn = await upsertConnection({
-      userId: session.user.id,
+      userId,
       provider: parsed.data.provider,
       authMethod: "PAT",
       accessToken: parsed.data.token,
@@ -62,6 +66,6 @@ export async function POST(req: NextRequest) {
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "erro ao validar token";
-    return NextResponse.json({ error: msg }, { status: 400 });
+    return NextResponse.json({ error: msg, kind: "input" }, { status: 400 });
   }
 }
